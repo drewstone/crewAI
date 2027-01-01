@@ -315,7 +315,8 @@
                           "edge/en/tools/ai-ml/ragtool",
                           "edge/en/tools/ai-ml/codeinterpretertool",
                           "edge/en/tools/ai-ml/daytona",
-                          "edge/en/tools/ai-ml/e2bsandboxtools"
+                          "edge/en/tools/ai-ml/e2bsandboxtools",
+                          "edge/en/tools/ai-ml/tangle"
                         ]
                       },
                       {
@@ -29482,7 +29483,8 @@
                           "edge/pt-BR/tools/ai-ml/langchaintool",
                           "edge/pt-BR/tools/ai-ml/ragtool",
                           "edge/pt-BR/tools/ai-ml/codeinterpretertool",
-                          "edge/pt-BR/tools/ai-ml/daytona"
+                          "edge/pt-BR/tools/ai-ml/daytona",
+                          "edge/pt-BR/tools/ai-ml/tangle"
                         ]
                       },
                       {
