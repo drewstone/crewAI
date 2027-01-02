@@ -48,6 +48,13 @@ def _box(**overrides: Any) -> MagicMock:
     box.id = "sbx_123"
     box.status = _Status("running")
     box.exec.return_value = SimpleNamespace(exit_code=0, stdout="ok\n", stderr="")
+    spawned = MagicMock()
+    spawned.logs.return_value = [
+        SimpleNamespace(type="stdout", data="ok\n", missed_bytes=None),
+        SimpleNamespace(type="stderr", data="", missed_bytes=None),
+    ]
+    spawned.wait.return_value = 0
+    box.process.spawn.return_value = spawned
     box.run_code.return_value = SimpleNamespace(
         exit_code=0,
         stdout="45\n",
@@ -120,8 +127,8 @@ def test_exec_persistent_reuses_sandbox(sdk: dict[str, Any]) -> None:
     tool = TangleExecTool(persistent=True)
     tool._client = _client(box)
 
-    tool.run(command="pwd")
-    tool.run(command="ls")
+    tool.run(command="pwd", timeout=5)
+    tool.run(command="ls", timeout=5)
 
     client = tool._client
     assert client is not None
@@ -141,7 +148,7 @@ def test_attach_does_not_delete_and_resumes_stopped_sandbox(
     tool = TangleExecTool(sandbox_id="sbx_123")
     tool._client = _client(box)
 
-    tool.run(command="uname -s")
+    tool.run(command="uname -s", timeout=5)
 
     tool._client.get.assert_called_once_with("sbx_123")
     box.resume.assert_called_once_with()
@@ -172,7 +179,7 @@ def test_create_params_are_forwarded(sdk: dict[str, Any]) -> None:
     )
     tool._client = _client(box)
 
-    tool.run(command="nproc")
+    tool.run(command="nproc", timeout=5)
 
     kwargs = tool._client.create.call_args.kwargs
     assert kwargs["agent"] is False
@@ -233,6 +240,49 @@ def test_file_append_and_binary_read(sdk: dict[str, Any]) -> None:
     box.fs.upload_data.assert_called_once_with("notes.md", b"abcd")
     assert appended["total_bytes"] == 5
     assert binary["encoding"] == "base64"
+
+
+def test_untimed_and_long_commands_use_process_spawn(sdk: dict[str, Any]) -> None:
+    box = _box()
+    tool = TangleExecTool(persistent=True)
+    tool._client = _client(box)
+
+    untimed = tool.run(command="sleep 1")
+    long_running = tool.run(command="make", timeout=601)
+
+    assert box.process.spawn.call_count == 2
+    box.exec.assert_not_called()
+    box.process.spawn.assert_any_call(
+        "sleep 1", cwd=None, env=None, timeout_ms=None
+    )
+    box.process.spawn.assert_any_call(
+        "make", cwd=None, env=None, timeout_ms=601000
+    )
+    assert untimed == {"exit_code": 0, "stdout": "ok\n", "stderr": ""}
+    assert long_running["exit_code"] == 0
+    tool.close()
+
+
+def test_privilege_create_param_is_rejected(sdk: dict[str, Any]) -> None:
+    tool = TangleExecTool(create_params={"privilege": "rootless"})
+    tool._client = _client(_box())
+
+    with pytest.raises(ValueError, match="no 'privilege' field"):
+        tool.run(command="true", timeout=5)
+
+
+def test_file_paths_outside_home_agent_are_rejected(sdk: dict[str, Any]) -> None:
+    tool = TangleFileTool(sandbox_id="sbx_123")
+    tool._client = _client(_box())
+
+    with pytest.raises(ValueError, match="limited to /home/agent"):
+        tool.run(action="read", path="/tmp/notes.md")
+    with pytest.raises(ValueError, match="limited to /home/agent"):
+        tool.run(
+            action="move",
+            path="/home/agent/notes.md",
+            destination="/tmp/notes.md",
+        )
 
 
 def test_missing_sdk_raises_import_error(monkeypatch: pytest.MonkeyPatch) -> None:

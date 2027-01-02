@@ -1,10 +1,10 @@
 # Tangle Sandbox Tools
 
-Run shell commands, execute Python, and manage files inside a [Tangle](https://tangle.tools) sandbox. Tangle provides isolated sandboxes for agent workloads. The tools call the published Python SDK `tangle-sandbox` (`Sandbox`, `SandboxInstance.exec`, `run_code`, `read`/`write`, and `fs.*`). They do not invent HTTP routes.
+Run shell commands, execute Python, and manage files inside a [Tangle](https://tangle.tools) sandbox. Tangle provides isolated sandboxes for agent workloads. The tools target the published Python SDK `tangle-sandbox` 0.2.1 (`Sandbox`, `SandboxInstance.exec`, `process.spawn`, `run_code`, `read`/`write`, and `fs.*`). They do not invent HTTP routes.
 
 Three tools are provided so you can pick what the agent actually needs:
 
-- **`TangleExecTool`**: run a shell command (`sandbox.exec`).
+- **`TangleExecTool`**: run a shell command (`sandbox.exec` for waits up to 600 seconds; `sandbox.process.spawn` for untimed or longer commands).
 - **`TanglePythonTool`**: run Python in the sandbox kernel (`sandbox.run_code`).
 - **`TangleFileTool`**: read, write, list, and manage files (`sandbox.read` / `write` and `sandbox.fs.*`).
 
@@ -71,7 +71,7 @@ tool = TangleExecTool(sandbox_id="sbx_...")
 
 ### Custom create params
 
-Pass `CreateSandboxOptions` fields via `create_params`:
+Pass `CreateSandboxOptions` fields via `create_params`. `tangle-sandbox` 0.2.1 has no `privilege` field on `CreateSandboxOptions`, so that key is rejected:
 
 ```python
 tool = TangleExecTool(
@@ -92,7 +92,7 @@ tool = TangleExecTool(
 - `command: str`: shell command to run.
 - `cwd: str | None`: working directory.
 - `env: dict[str, str] | None`: extra env vars for this command.
-- `timeout: float | None`: seconds. Converted to the SDK `timeout_ms`.
+- `timeout: float | None`: seconds. Values up to 600 use `box.exec`. Untimed calls and values above 600 use `box.process.spawn`.
 
 ### `TanglePythonTool`
 - `code: str`: Python source to execute.
@@ -103,7 +103,7 @@ tool = TangleExecTool(
 
 ### `TangleFileTool`
 - `action`: one of `read`, `write`, `append`, `list`, `delete`, `mkdir`, `info`, `exists`, `move`, `search`.
-- `path: str | None`: path inside the sandbox. Required except for `search`.
+- `path: str | None`: path inside the sandbox. Relative paths resolve from the workspace root. Absolute paths must be `/home/agent` or under `/home/agent`. Required except for `search`.
 - `content: str | None`: required for `append`; optional for `write`.
 - `binary: bool`: if `True`, `content` is base64 on write / returned as base64 on read.
 - `recursive: bool`: for `delete` and `mkdir`.

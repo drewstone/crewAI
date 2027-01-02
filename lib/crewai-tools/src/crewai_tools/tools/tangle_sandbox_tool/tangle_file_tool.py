@@ -44,7 +44,8 @@ class TangleFileToolSchema(BaseModel):
         default=None,
         description=(
             "Path inside the sandbox. Relative paths resolve from the "
-            "workspace root. Required for every action except none; "
+            "workspace root. Absolute paths must be /home/agent or under "
+            "/home/agent. Required for every action except 'search'; "
             "'search' uses it as the search cwd when set."
         ),
     )
@@ -74,7 +75,10 @@ class TangleFileToolSchema(BaseModel):
     )
     destination: str | None = Field(
         default=None,
-        description="For action='move': destination path.",
+        description=(
+            "For action='move': destination path. Absolute paths must be "
+            "/home/agent or under /home/agent."
+        ),
     )
     pattern: str | None = Field(
         default=None,
@@ -132,6 +136,10 @@ class TangleFileTool(TangleBaseTool):
     ) -> Any:
         sandbox, should_delete = self._acquire_sandbox()
         try:
+            if path is not None:
+                self._require_home_agent_path(path)
+            if destination is not None:
+                self._require_home_agent_path(destination)
             if action == "read":
                 if path is None:
                     raise ValueError("action='read' requires 'path'")
@@ -178,6 +186,17 @@ class TangleFileTool(TangleBaseTool):
             raise ValueError(f"Unknown action: {action}")
         finally:
             self._release_sandbox(sandbox, should_delete)
+
+    @staticmethod
+    def _require_home_agent_path(path: str) -> None:
+        if not path.startswith("/"):
+            return
+        if path == "/home/agent" or path.startswith("/home/agent/"):
+            return
+        raise ValueError(
+            "tangle-sandbox 0.2.1 filesystem calls are limited to /home/agent. "
+            f"Refusing path {path!r}."
+        )
 
     def _read(self, sandbox: Any, path: str, *, binary: bool) -> dict[str, Any]:
         if binary:

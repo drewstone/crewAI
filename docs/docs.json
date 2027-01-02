@@ -56138,7 +56138,8 @@
                           "edge/ko/tools/ai-ml/llamaindextool",
                           "edge/ko/tools/ai-ml/langchaintool",
                           "edge/ko/tools/ai-ml/ragtool",
-                          "edge/ko/tools/ai-ml/codeinterpretertool"
+                          "edge/ko/tools/ai-ml/codeinterpretertool",
+                          "edge/ko/tools/ai-ml/tangle"
                         ]
                       },
                       {
@@ -83669,7 +83670,8 @@
                           "edge/ar/tools/ai-ml/llamaindextool",
                           "edge/ar/tools/ai-ml/langchaintool",
                           "edge/ar/tools/ai-ml/ragtool",
-                          "edge/ar/tools/ai-ml/codeinterpretertool"
+                          "edge/ar/tools/ai-ml/codeinterpretertool",
+                          "edge/ar/tools/ai-ml/tangle"
                         ]
                       },
                       {

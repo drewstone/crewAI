@@ -17,7 +17,7 @@ The Tangle sandbox tools give CrewAI agents access to isolated compute environme
 
 All three tools share the same sandbox lifecycle controls, so you can mix them while keeping state in a single persistent sandbox.
 
-These tools use the published Python SDK `tangle-sandbox`. API reference: [https://docs.tangle.tools/sandbox/sdk-python](https://docs.tangle.tools/sandbox/sdk-python).
+These tools target the published Python SDK `tangle-sandbox` 0.2.1. API reference: [https://docs.tangle.tools/sandbox/sdk-python](https://docs.tangle.tools/sandbox/sdk-python).
 
 ## Installation
 
@@ -47,7 +47,7 @@ All three tools inherit lifecycle controls from `TangleBaseTool`:
 
 Ephemeral mode is the safe default. Use persistent mode when you want filesystem state or installed packages to carry across multiple tool calls.
 
-Creates default to `agent=False`, which starts a machine for commands and files without a coding agent. Pass `create_params` to change that or to set runtime, spend caps, and other `CreateSandboxOptions` fields.
+Creates default to `agent=False`, which starts a machine for commands and files without a coding agent. Pass `create_params` to change that or to set runtime, spend caps, and other `CreateSandboxOptions` fields. `tangle-sandbox` 0.2.1 does not define `privilege` on `CreateSandboxOptions`, so that key is rejected.
 
 ## Examples
 
@@ -110,7 +110,7 @@ tool = TangleExecTool(
 - `command: str`: shell command to execute.
 - `cwd: str | None`: working directory.
 - `env: dict[str, str] | None`: extra environment variables.
-- `timeout: float | None`: seconds.
+- `timeout: float | None`: seconds. `box.exec` waits at most 600 seconds. Untimed commands and timeouts above 600 seconds run through `box.process.spawn`.
 
 ### `TanglePythonTool`
 - `code: str`: Python source to execute with `sandbox.run_code("python", ...)`.
@@ -121,7 +121,7 @@ tool = TangleExecTool(
 
 ### `TangleFileTool`
 - `action`: `read`, `write`, `append`, `list`, `delete`, `mkdir`, `info`, `exists`, `move`, `search`.
-- `path: str | None`: path inside the sandbox.
+- `path: str | None`: path inside the sandbox. Relative paths resolve from the workspace root. Absolute paths must be `/home/agent` or under `/home/agent`.
 - `content: str | None`: content for `write` or `append`.
 - `binary: bool`: base64 encode or decode content.
 - `recursive: bool`: recursive `delete` or `mkdir`.

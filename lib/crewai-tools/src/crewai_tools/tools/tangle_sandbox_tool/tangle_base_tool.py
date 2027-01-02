@@ -76,7 +76,8 @@ class TangleBaseTool(BaseTool):
         description=(
             "Optional kwargs forwarded to tangle_sandbox.Sandbox.create "
             "(CreateSandboxOptions fields such as name, runtime, env, "
-            "max_spend_usd, max_lifetime_seconds, resources, egress_policy)."
+            "max_spend_usd, max_lifetime_seconds, resources, egress_policy). "
+            "tangle-sandbox 0.2.1 has no privilege field."
         ),
     )
     sandbox_timeout: float = Field(
@@ -183,6 +184,11 @@ class TangleBaseTool(BaseTool):
         kwargs: dict[str, Any] = {"agent": False}
         if not self.create_params:
             return kwargs
+        if "privilege" in self.create_params:
+            raise ValueError(
+                "tangle-sandbox 0.2.1 CreateSandboxOptions has no 'privilege' "
+                "field. Omit privilege from create_params."
+            )
         for key, value in self.create_params.items():
             if key in _NESTED_CREATE_TYPES:
                 kwargs[key] = self._coerce_nested(key, value)
