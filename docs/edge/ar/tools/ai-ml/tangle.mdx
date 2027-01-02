@@ -1,0 +1,135 @@
+---
+title: أدوات صندوق رمل Tangle
+description: شغّل أوامر الصدفة وPython وأدر الملفات داخل صناديق رمل Tangle المعزولة.
+icon: box
+mode: "wide"
+---
+
+# أدوات صندوق رمل Tangle
+
+## الوصف
+
+تمنح أدوات صندوق رمل Tangle وكلاء CrewAI وصولاً إلى بيئات حوسبة معزولة تقدّمها [Tangle](https://tangle.tools/). تشترك ثلاث أدوات في صنف أساسي واحد ونموذج اتصال واحد:
+
+- **`TangleExecTool`**: يشغّل أي أمر صدفة داخل صندوق الرمل.
+- **`TanglePythonTool`**: يشغّل Python في نواة صندوق الرمل ويعيد stdout وstderr ونتائج مكتوبة.
+- **`TangleFileTool`**: يقرأ الملفات ويكتبها ويلحق بها ويسردها ويحذفها وينقلها ويبحث فيها داخل صندوق الرمل.
+
+تشترك الأدوات الثلاث في عناصر التحكم نفسها لدورة حياة صندوق الرمل، لذا يمكن دمجها مع الإبقاء على الحالة في صندوق رمل دائم واحد.
+
+تستهدف هذه الأدوات حزمة Python المنشورة `tangle-sandbox` 0.2.1. مرجع الواجهة: [https://docs.tangle.tools/sandbox/sdk-python](https://docs.tangle.tools/sandbox/sdk-python).
+
+## التثبيت
+
+```shell
+uv add "crewai-tools[tangle]"
+# or
+pip install "crewai-tools[tangle]"
+```
+
+عيّن مفتاح API:
+
+```shell
+export TANGLE_API_KEY="sk-tan-..."
+```
+
+يُحترم `TANGLE_BASE_URL` أيضاً إذا تم تعيينه. مضيف واجهة Sandbox الافتراضي هو `https://sandbox.tangle.tools`.
+
+## دورة حياة صندوق الرمل
+
+ترث الأدوات الثلاث عناصر التحكم في دورة الحياة من `TangleBaseTool`:
+
+| الوضع | كيفية التفعيل | إنشاء صندوق الرمل | حذف صندوق الرمل |
+|------|--------------|-----------------|-----------------|
+| **مؤقت** (افتراضي) | `persistent=False` (افتراضي) | عند كل استدعاء `_run` | في نهاية الاستدعاء نفسه |
+| **دائم** | `persistent=True` | بشكل كسول عند أول استخدام | عند خروج العملية (عبر `atexit`)، أو يدوياً عبر `tool.close()` |
+| **إرفاق** | `sandbox_id="<id>"` | لا يتم الإنشاء. يُرفق بصندوق رمل موجود | لا يتم الحذف. لن تحذف الأداة صندوق رمل لم تنشئه |
+
+الوضع المؤقت هو الافتراضي الآمن. استخدم الوضع الدائم عندما تريد بقاء حالة نظام الملفات أو الحزم المثبتة عبر عدة استدعاءات.
+
+تستخدم عمليات الإنشاء `agent=False` افتراضياً، مما يبدأ جهازاً للأوامر والملفات من دون وكيل برمجة. مرّر `create_params` لتغيير ذلك أو لتعيين runtime وحدود الإنفاق وحقول `CreateSandboxOptions` الأخرى. لا يعرّف `tangle-sandbox` 0.2.1 الحقل `privilege` في `CreateSandboxOptions`، لذلك يُرفض هذا المفتاح.
+
+## أمثلة
+
+### تنفيذ Python لمرة واحدة (مؤقت)
+
+```python Code
+from crewai_tools import TanglePythonTool
+
+tool = TanglePythonTool()
+result = tool.run(code="print(sum(range(10)))")
+print(result)
+```
+
+### جلسة صدفة متعددة الخطوات (دائمة)
+
+```python Code
+from crewai_tools import TangleExecTool, TangleFileTool
+
+exec_tool = TangleExecTool(persistent=True)
+exec_tool.run(command="python3 -c 'print(1)'")
+file_tool = TangleFileTool(sandbox_id=exec_tool.active_sandbox_id)
+
+file_tool.run(
+    action="write",
+    path="script.py",
+    content="print('hello from tangle')",
+)
+exec_tool.run(command="python3 script.py")
+```
+
+### الإرفاق بصندوق رمل موجود
+
+```python Code
+from crewai_tools import TangleExecTool
+
+tool = TangleExecTool(sandbox_id="sbx_...")
+result = tool.run(command="ls")
+```
+
+### معاملات مخصصة لصندوق الرمل
+
+```python Code
+from crewai_tools import TangleExecTool
+
+tool = TangleExecTool(
+    persistent=True,
+    create_params={
+        "name": "crewai-agent",
+        "runtime": "firecracker",
+        "max_spend_usd": 0.5,
+        "max_lifetime_seconds": 600,
+        "env": {"MY_FLAG": "1"},
+    },
+)
+```
+
+## وسائط الأدوات
+
+### `TangleExecTool`
+- `command: str`: أمر الصدفة المراد تنفيذه.
+- `cwd: str | None`: دليل العمل.
+- `env: dict[str, str] | None`: متغيرات بيئة إضافية.
+- `timeout: float | None`: بالثواني. ينتظر `box.exec` 600 ثانية كحد أقصى. الأوامر بلا مهلة والمهل الأطول من 600 ثانية تعمل عبر `box.process.spawn`.
+
+### `TanglePythonTool`
+- `code: str`: مصدر Python للتنفيذ عبر `sandbox.run_code("python", ...)`.
+- `session_id: str | None`: معرّف جلسة النواة. المعرّفات المشتركة تحفظ المتغيرات عبر الاستدعاءات.
+- `cwd: str | None`: دليل العمل عند إنشاء النواة.
+- `env: dict[str, str] | None`: متغيرات بيئة التشغيل.
+- `timeout: float | None`: بالثواني.
+
+### `TangleFileTool`
+- `action`: `read`، `write`، `append`، `list`، `delete`، `mkdir`، `info`، `exists`، `move`، `search`.
+- `path: str | None`: مسار داخل صندوق الرمل. المسارات النسبية تُحل من جذر مساحة العمل. يجب أن تكون المسارات المطلقة `/home/agent` أو تحت `/home/agent`.
+- `content: str | None`: المحتوى لـ `write` أو `append`.
+- `binary: bool`: ترميز المحتوى أو فك ترميزه بصيغة base64.
+- `recursive: bool`: `delete` أو `mkdir` بشكل تعاودي.
+- `destination: str | None`: مطلوب لـ `move`.
+- `pattern: str | None`: تعبير نمطي لـ `search`.
+- `glob: str | None`: نمط اسم ملف اختياري لـ `search`.
+
+## فجوات
+
+- واجهة نظام الملفات في حزمة Python المستخدمة هنا لا تتضمن مساعد chmod موثّقاً، لذلك لا يعرض `TangleFileTool` تغييرات الأذونات.
+- واجهات موجّه وكيل البرمجة والجلسات الدائمة غير مغلفة كأدوات CrewAI في هذه الصفحة. استدعِ حزمة Tangle مباشرة لتلك العمليات.

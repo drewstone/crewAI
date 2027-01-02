@@ -1,0 +1,135 @@
+---
+title: Tangle 샌드박스 도구
+description: 격리된 Tangle 샌드박스에서 셸 명령, Python 실행, 파일 관리를 수행합니다.
+icon: box
+mode: "wide"
+---
+
+# Tangle 샌드박스 도구
+
+## 설명
+
+Tangle 샌드박스 도구는 CrewAI 에이전트에게 [Tangle](https://tangle.tools/)의 격리된 컴퓨팅 환경을 제공합니다. 세 도구는 공통 기본 클래스와 연결 모델을 공유합니다.
+
+- **`TangleExecTool`**: 샌드박스 안에서 셸 명령을 실행합니다.
+- **`TanglePythonTool`**: 샌드박스 커널에서 Python을 실행하고 stdout, stderr, 형식화된 결과를 반환합니다.
+- **`TangleFileTool`**: 샌드박스 안의 파일을 읽고, 쓰고, 추가하고, 나열하고, 삭제하고, 이동하고, 검색합니다.
+
+세 도구는 같은 샌드박스 수명 주기 제어를 공유하므로, 하나의 지속 샌드박스에 상태를 유지하면서 함께 사용할 수 있습니다.
+
+이 도구들은 공개된 Python SDK `tangle-sandbox` 0.2.1을 대상으로 합니다. API 참조: [https://docs.tangle.tools/sandbox/sdk-python](https://docs.tangle.tools/sandbox/sdk-python).
+
+## 설치
+
+```shell
+uv add "crewai-tools[tangle]"
+# or
+pip install "crewai-tools[tangle]"
+```
+
+API 키를 설정합니다:
+
+```shell
+export TANGLE_API_KEY="sk-tan-..."
+```
+
+`TANGLE_BASE_URL`이 설정되어 있으면 그 값도 사용합니다. 기본 Sandbox API 호스트는 `https://sandbox.tangle.tools`입니다.
+
+## 샌드박스 수명 주기
+
+세 도구는 `TangleBaseTool`의 수명 주기 제어를 상속합니다:
+
+| 모드 | 활성화 방법 | 샌드박스 생성 | 샌드박스 삭제 |
+|------|--------------|-----------------|-----------------|
+| **임시** (기본값) | `persistent=False` (기본값) | 매 `_run` 호출 시 | 같은 호출이 끝날 때 |
+| **지속** | `persistent=True` | 첫 사용 시 지연 생성 | 프로세스 종료 시(`atexit`) 또는 `tool.close()`로 직접 |
+| **연결** | `sandbox_id="<id>"` | 생성하지 않음. 기존 샌드박스에 연결 | 삭제하지 않음. 도구가 만들지 않은 샌드박스는 삭제하지 않음 |
+
+임시 모드가 안전한 기본값입니다. 여러 호출에 걸쳐 파일 시스템 상태나 설치된 패키지를 유지하려면 지속 모드를 사용하세요.
+
+생성 기본값은 `agent=False`이며, 코딩 에이전트 없이 명령과 파일용 머신을 시작합니다. 이를 바꾸거나 runtime, 지출 한도, 기타 `CreateSandboxOptions` 필드를 설정하려면 `create_params`를 전달하세요. `tangle-sandbox` 0.2.1의 `CreateSandboxOptions`에는 `privilege`가 없으므로 해당 키는 거부됩니다.
+
+## 예제
+
+### 일회성 Python 실행 (임시)
+
+```python Code
+from crewai_tools import TanglePythonTool
+
+tool = TanglePythonTool()
+result = tool.run(code="print(sum(range(10)))")
+print(result)
+```
+
+### 여러 단계 셸 세션 (지속)
+
+```python Code
+from crewai_tools import TangleExecTool, TangleFileTool
+
+exec_tool = TangleExecTool(persistent=True)
+exec_tool.run(command="python3 -c 'print(1)'")
+file_tool = TangleFileTool(sandbox_id=exec_tool.active_sandbox_id)
+
+file_tool.run(
+    action="write",
+    path="script.py",
+    content="print('hello from tangle')",
+)
+exec_tool.run(command="python3 script.py")
+```
+
+### 기존 샌드박스에 연결
+
+```python Code
+from crewai_tools import TangleExecTool
+
+tool = TangleExecTool(sandbox_id="sbx_...")
+result = tool.run(command="ls")
+```
+
+### 사용자 지정 샌드박스 매개변수
+
+```python Code
+from crewai_tools import TangleExecTool
+
+tool = TangleExecTool(
+    persistent=True,
+    create_params={
+        "name": "crewai-agent",
+        "runtime": "firecracker",
+        "max_spend_usd": 0.5,
+        "max_lifetime_seconds": 600,
+        "env": {"MY_FLAG": "1"},
+    },
+)
+```
+
+## 도구 인수
+
+### `TangleExecTool`
+- `command: str`: 실행할 셸 명령.
+- `cwd: str | None`: 작업 디렉터리.
+- `env: dict[str, str] | None`: 추가 환경 변수.
+- `timeout: float | None`: 초. `box.exec`는 최대 600초까지 기다립니다. 시간 제한이 없는 명령과 600초를 넘는 제한은 `box.process.spawn`으로 실행됩니다.
+
+### `TanglePythonTool`
+- `code: str`: `sandbox.run_code("python", ...)`로 실행할 Python 소스.
+- `session_id: str | None`: 커널 세션 id. 같은 id는 호출 사이에 변수를 유지합니다.
+- `cwd: str | None`: 커널이 생성될 때의 작업 디렉터리.
+- `env: dict[str, str] | None`: 실행 환경 변수.
+- `timeout: float | None`: 초.
+
+### `TangleFileTool`
+- `action`: `read`, `write`, `append`, `list`, `delete`, `mkdir`, `info`, `exists`, `move`, `search`.
+- `path: str | None`: 샌드박스 안의 경로. 상대 경로는 워크스페이스 루트에서 해석됩니다. 절대 경로는 `/home/agent`이거나 `/home/agent` 아래여야 합니다.
+- `content: str | None`: `write` 또는 `append` 내용.
+- `binary: bool`: 내용을 base64로 인코딩하거나 디코딩합니다.
+- `recursive: bool`: 재귀 `delete` 또는 `mkdir`.
+- `destination: str | None`: `move`에 필요합니다.
+- `pattern: str | None`: `search`용 정규 표현식.
+- `glob: str | None`: `search`용 선택적 파일 이름 glob.
+
+## 제한 사항
+
+- 여기서 사용하는 Python SDK 파일 시스템에는 문서화된 chmod 헬퍼가 없으므로 `TangleFileTool`은 권한 변경을 제공하지 않습니다.
+- 코딩 에이전트 prompt 및 지속 세션 API는 이 페이지에서 CrewAI 도구로 감싸지 않았습니다. 해당 작업은 Tangle SDK를 직접 호출하세요.

@@ -1,0 +1,135 @@
+---
+title: Ferramentas de sandbox Tangle
+description: Execute comandos de shell, Python e gerencie arquivos em sandboxes isolados da Tangle.
+icon: box
+mode: "wide"
+---
+
+# Ferramentas de sandbox Tangle
+
+## Descrição
+
+As ferramentas de sandbox Tangle dão aos agentes CrewAI acesso a ambientes de computação isolados da [Tangle](https://tangle.tools/). Três ferramentas compartilham a mesma classe base e o mesmo modelo de conexão:
+
+- **`TangleExecTool`**: executa qualquer comando de shell dentro de um sandbox.
+- **`TanglePythonTool`**: executa Python no kernel do sandbox e retorna stdout, stderr e resultados tipados.
+- **`TangleFileTool`**: lê, grava, acrescenta, lista, exclui, move e pesquisa arquivos dentro de um sandbox.
+
+As três ferramentas compartilham os mesmos controles de ciclo de vida do sandbox, então você pode combiná-las e manter o estado em um único sandbox persistente.
+
+Essas ferramentas usam o SDK Python publicado `tangle-sandbox` 0.2.1. Referência da API: [https://docs.tangle.tools/sandbox/sdk-python](https://docs.tangle.tools/sandbox/sdk-python).
+
+## Instalação
+
+```shell
+uv add "crewai-tools[tangle]"
+# or
+pip install "crewai-tools[tangle]"
+```
+
+Defina sua chave de API:
+
+```shell
+export TANGLE_API_KEY="sk-tan-..."
+```
+
+`TANGLE_BASE_URL` também é respeitado se estiver definido. O host padrão da API de Sandbox é `https://sandbox.tangle.tools`.
+
+## Ciclo de vida do sandbox
+
+As três ferramentas herdam os controles de ciclo de vida de `TangleBaseTool`:
+
+| Modo | Como ativar | Sandbox criado | Sandbox excluído |
+|------|--------------|-----------------|-----------------|
+| **Efêmero** (padrão) | `persistent=False` (padrão) | Em cada chamada `_run` | No fim dessa mesma chamada |
+| **Persistente** | `persistent=True` | De forma preguiçosa no primeiro uso | Na saída do processo (via `atexit`), ou manualmente via `tool.close()` |
+| **Anexar** | `sandbox_id="<id>"` | Nunca. Anexa a um sandbox existente | Nunca. A ferramenta não exclui um sandbox que ela não criou |
+
+O modo efêmero é o padrão seguro. Use o modo persistente quando quiser que o estado do sistema de arquivos ou os pacotes instalados permaneçam entre várias chamadas.
+
+As criações usam `agent=False` por padrão, o que inicia uma máquina para comandos e arquivos sem um agente de código. Passe `create_params` para alterar isso ou para definir runtime, limites de gasto e outros campos de `CreateSandboxOptions`. O `tangle-sandbox` 0.2.1 não define `privilege` em `CreateSandboxOptions`, então essa chave é rejeitada.
+
+## Exemplos
+
+### Execução Python pontual (efêmera)
+
+```python Code
+from crewai_tools import TanglePythonTool
+
+tool = TanglePythonTool()
+result = tool.run(code="print(sum(range(10)))")
+print(result)
+```
+
+### Sessão de shell em várias etapas (persistente)
+
+```python Code
+from crewai_tools import TangleExecTool, TangleFileTool
+
+exec_tool = TangleExecTool(persistent=True)
+exec_tool.run(command="python3 -c 'print(1)'")
+file_tool = TangleFileTool(sandbox_id=exec_tool.active_sandbox_id)
+
+file_tool.run(
+    action="write",
+    path="script.py",
+    content="print('hello from tangle')",
+)
+exec_tool.run(command="python3 script.py")
+```
+
+### Anexar a um sandbox existente
+
+```python Code
+from crewai_tools import TangleExecTool
+
+tool = TangleExecTool(sandbox_id="sbx_...")
+result = tool.run(command="ls")
+```
+
+### Parâmetros personalizados do sandbox
+
+```python Code
+from crewai_tools import TangleExecTool
+
+tool = TangleExecTool(
+    persistent=True,
+    create_params={
+        "name": "crewai-agent",
+        "runtime": "firecracker",
+        "max_spend_usd": 0.5,
+        "max_lifetime_seconds": 600,
+        "env": {"MY_FLAG": "1"},
+    },
+)
+```
+
+## Argumentos das ferramentas
+
+### `TangleExecTool`
+- `command: str`: comando de shell a executar.
+- `cwd: str | None`: diretório de trabalho.
+- `env: dict[str, str] | None`: variáveis de ambiente extras.
+- `timeout: float | None`: segundos. `box.exec` espera no máximo 600 segundos. Comandos sem tempo limite e tempos acima de 600 segundos passam por `box.process.spawn`.
+
+### `TanglePythonTool`
+- `code: str`: código Python a executar com `sandbox.run_code("python", ...)`.
+- `session_id: str | None`: id da sessão do kernel. Ids compartilhados mantêm variáveis entre chamadas.
+- `cwd: str | None`: diretório de trabalho quando o kernel é criado.
+- `env: dict[str, str] | None`: variáveis de ambiente da execução.
+- `timeout: float | None`: segundos.
+
+### `TangleFileTool`
+- `action`: `read`, `write`, `append`, `list`, `delete`, `mkdir`, `info`, `exists`, `move`, `search`.
+- `path: str | None`: caminho dentro do sandbox. Caminhos relativos resolvem a partir da raiz do workspace. Caminhos absolutos devem ser `/home/agent` ou estar sob `/home/agent`.
+- `content: str | None`: conteúdo para `write` ou `append`.
+- `binary: bool`: codifica ou decodifica o conteúdo em base64.
+- `recursive: bool`: `delete` ou `mkdir` recursivo.
+- `destination: str | None`: obrigatório para `move`.
+- `pattern: str | None`: expressão regular para `search`.
+- `glob: str | None`: glob opcional de nome de arquivo para `search`.
+
+## Lacunas
+
+- A superfície de sistema de arquivos do SDK Python usada aqui não tem um helper de chmod documentado, então `TangleFileTool` não expõe mudanças de permissão.
+- As APIs de prompt de agente de código e de sessão durável não estão encapsuladas como ferramentas CrewAI nesta página. Chame o SDK da Tangle diretamente para essas operações.
